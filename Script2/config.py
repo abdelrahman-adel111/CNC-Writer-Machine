@@ -17,12 +17,12 @@ class PlotterConfig:
     font_name: str = "futural"             # Hershey single-stroke font name
     # Standard cap height in Hershey grid units
     hershey_base_height: float = 21.0
-    font_height_mm: float = 5.0            # Target character height on paper
+    font_height_mm: float = 3.8            # Smaller character height on paper
     char_spacing_mm: float = 1.0           # Horizontal gap between characters
     word_spacing_mm: float = 3.0           # Horizontal gap for spaces between words
-    line_spacing_mm: float = 7.5           # Vertical step between baselines
+    line_spacing_mm: float = 8.5           # Comfortable vertical spacing between lines
 
-   # Mechanical Stepper Calibration
+    # Mechanical Stepper Calibration
     # T8 Lead Screw (8mm/rev) @ 1/8 microstepping
     steps_per_mm_x: float = 200.0
     # T8 Lead Screw (8mm/rev) @ 1/8 microstepping
