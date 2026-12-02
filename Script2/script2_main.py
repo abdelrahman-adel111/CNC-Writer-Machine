@@ -2,7 +2,7 @@
 script2_main.py
 Main Orchestrator for Script 2:
 Takes final text -> prepares & paginates -> generates paths -> validates bounds ->
-converts to stepper commands -> transmits to PIC16F877A via cnc_sender.py.
+converts to stepper commands -> transmits to PIC16F877A via serial_transmission.py.
 """
 
 import argparse
@@ -12,7 +12,7 @@ from typing import List, Optional
 from config import PlotterConfig
 from text_processor import TextLayoutEngine
 from path_planner import MotionCommand, MotionPlanner
-from cnc_sender import CNCSender, CNCError
+from serial_transmission import CNCSender, CNCError
 
 
 def execute_commands_on_cnc(cnc: CNCSender, commands: List[MotionCommand]) -> None:
@@ -63,6 +63,7 @@ def plan_pages(
     preview_lines = [
         f"; Script 2 PIC16F877A Stepper Protocol ({cfg.steps_per_mm_x:.0f} steps/mm)",
         f"; Paper: {cfg.paper_width_mm:.0f}x{cfg.paper_height_mm:.0f}mm | Margin: {cfg.margin_mm:.0f}mm",
+        "; Initial job home (H) is sent once at start of run_pipeline",
     ]
 
     for page_idx, page_lines in enumerate(pages, start=1):
@@ -85,7 +86,6 @@ def plan_pages(
         })
 
         preview_lines.append(f"\n; --- Page {page_idx}/{len(pages)} ({len(cmd_strings)} cmds) ---")
-        preview_lines.append("H")
         preview_lines.extend(cmd_strings[:250])
         if len(cmd_strings) > 250:
             preview_lines.append(f"; ... ({len(cmd_strings) - 250} more commands on Page {page_idx})")
@@ -155,15 +155,16 @@ def run_pipeline(
 
 
 def parse_args() -> argparse.Namespace:
+    defaults = PlotterConfig()
     parser = argparse.ArgumentParser(description="Script 2: Text-to-CNC Plotter Pipeline")
     source_group = parser.add_mutually_exclusive_group(required=True)
     source_group.add_argument("--text", type=str, help="Direct input text string to plot")
     source_group.add_argument("--file", type=Path, help="Path to UTF-8 text file to plot")
 
-    parser.add_argument("--port", type=str, default="COM3", help="Serial port (e.g., COM3 or /dev/ttyUSB0)")
-    parser.add_argument("--steps-x", type=float, default=80.0, help="Stepper calibration: steps per mm on X")
-    parser.add_argument("--steps-y", type=float, default=80.0, help="Stepper calibration: steps per mm on Y")
-    parser.add_argument("--font-height", type=float, default=5.0, help="Character height in mm (default: 5.0)")
+    parser.add_argument("--port", type=str, default=defaults.serial_port, help="Serial port (e.g., COM3 or /dev/ttyUSB0)")
+    parser.add_argument("--steps-x", type=float, default=defaults.steps_per_mm_x, help="Stepper calibration: steps per mm on X")
+    parser.add_argument("--steps-y", type=float, default=defaults.steps_per_mm_y, help="Stepper calibration: steps per mm on Y")
+    parser.add_argument("--font-height", type=float, default=defaults.font_height_mm, help="Character height in mm")
     parser.add_argument("--dry-run", action="store_true", help="Generate commands without opening Serial port")
     parser.add_argument(
         "--unsupported",

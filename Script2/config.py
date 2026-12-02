@@ -23,10 +23,8 @@ class PlotterConfig:
     line_spacing_mm: float = 8.5           # Comfortable vertical spacing between lines
 
     # Mechanical Stepper Calibration
-    # T8 Lead Screw (8mm/rev) @ 1/8 microstepping
-    steps_per_mm_x: float = 200.0
-    # T8 Lead Screw (8mm/rev) @ 1/8 microstepping
-    steps_per_mm_y: float = 200.0
+    steps_per_mm_x: float = 200.0          # T8 Lead Screw (8mm/rev) @ 1/8 microstepping
+    steps_per_mm_y: float = 200.0          # T8 Lead Screw (8mm/rev) @ 1/8 microstepping
     max_step_chunk: int = 30000            # Firmware limit: |dx|, |dy| <= 30000
 
     # Serial Connection Settings

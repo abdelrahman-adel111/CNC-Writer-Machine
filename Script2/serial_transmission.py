@@ -12,7 +12,7 @@ class CNCError(Exception):
 
 
 class CNCSender:
-    def __init__(self, port, baud=9600, timeout=30):
+    def __init__(self, port, baud=9600, timeout=60.0):
         # timeout must be longer than the slowest move (e.g. 10000 steps ~ 10 s)
         self.ser = serial.Serial(port, baud, bytesize=8, parity="N",
                                  stopbits=1, timeout=timeout)
