@@ -68,7 +68,7 @@
         {% endif %}
 
         {% if processing_mode == "summarize" and model_status == "offline" %}
-        <div role="status" class="rounded-xl border p-3.5 text-sm" style="border-color: var(--border-strong); color: var(--text-muted); background: var(--bg-input);">Local AI service (Ollama) is offline — showing extracted text only.</div>
+        <div role="status" class="rounded-xl border p-3.5 text-sm" style="border-color: var(--border-strong); color: var(--text-muted); background: var(--bg-input);">{{ ai_result }}</div>
         {% elif processing_mode == "summarize" and model_status == "skipped" %}
         <div role="status" class="rounded-xl border p-3.5 text-sm" style="border-color: var(--border-hairline); color: var(--text-muted); background: var(--bg-input);">{{ ai_result }}</div>
         {% endif %}

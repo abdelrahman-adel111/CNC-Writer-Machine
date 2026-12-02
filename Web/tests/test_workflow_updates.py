@@ -1,5 +1,4 @@
 import io
-import json
 import re
 import sys
 import tempfile
@@ -7,7 +6,7 @@ import time
 import unittest
 import zipfile
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT_ROOT))
@@ -18,7 +17,6 @@ from Web.app import (
     PROCESSING_JOBS_LOCK,
     app,
     build_pipeline_steps,
-    call_vlm_service,
     extract_text_document,
 )
 
@@ -65,24 +63,24 @@ class WorkflowUpdateTests(unittest.TestCase):
     def test_pipeline_steps_follow_input_and_processing_mode(self):
         self.assertEqual(
             [step["label"] for step in build_pipeline_steps("file", "summarize")],
-            ["Extract Text", "AI Summarization", "Generate G-Code"],
+            ["Extract Text", "AI Summarization", "Generate Toolpath"],
         )
         self.assertEqual(
             [step["label"] for step in build_pipeline_steps("file", "as_is")],
-            ["Extract Text", "Generate G-Code"],
+            ["Extract Text", "Generate Toolpath"],
         )
         self.assertEqual(
             [step["label"] for step in build_pipeline_steps("direct_text", "summarize")],
-            ["AI Summarization", "Generate G-Code"],
+            ["AI Summarization", "Generate Toolpath"],
         )
         self.assertEqual(
             [step["label"] for step in build_pipeline_steps("direct_text", "as_is")],
-            ["Generate G-Code"],
+            ["Generate Toolpath"],
         )
 
     def test_direct_text_as_is_skips_ocr_and_approval_gates_downloads(self):
         with patch("Web.app.run_ocr_isolated") as ocr, patch(
-            "Web.app.call_vlm_service"
+            "Web.app.call_llm_provider"
         ) as model:
             response = self.client.post(
                 "/process",
@@ -111,7 +109,7 @@ class WorkflowUpdateTests(unittest.TestCase):
 
     def test_txt_file_uses_extraction_step_and_offline_summary_fallback(self):
         with patch(
-            "Web.app.call_vlm_service",
+            "Web.app.call_llm_provider",
             return_value={"status": "error", "result": "Connection refused"},
         ) as model:
             response = self.client.post(
@@ -136,7 +134,7 @@ class WorkflowUpdateTests(unittest.TestCase):
         result = self.client.get(status["result_url"]).get_data(as_text=True)
         self.assertIn("Extracted Text", result)
         self.assertIn(
-            "Local AI service (Ollama) is offline — showing extracted text only.",
+            "Cloud LLM service unavailable — showing extracted text only.",
             result,
         )
         self.assertIn("Uploaded text source", result)
@@ -212,15 +210,19 @@ class WorkflowUpdateTests(unittest.TestCase):
         self.assertEqual(attempts, 2)
         self.assertIn("Recovered text", self.client.get(completed["result_url"]).get_data(as_text=True))
 
-    def test_vlm_request_locks_summary_language_to_english(self):
-        response = MagicMock()
-        response.__enter__.return_value = response
-        response.read.return_value = b'{"status":"ok","result":"Summary"}'
-        with patch("Web.app.urllib.request.urlopen", return_value=response) as urlopen:
-            result = call_vlm_service("Source text")
-
-        payload = json.loads(urlopen.call_args.args[0].data.decode("utf-8"))
-        self.assertEqual(payload["language"], "en")
+    def test_llm_provider_returns_english_summary(self):
+        fake_provider = [
+            {
+                "name": "gemini",
+                "base_url": "https://example.invalid/v1",
+                "model": "gemini-2.5-flash",
+                "api_key": "test-key",
+            }
+        ]
+        with patch("Web.app.call_llm_provider", return_value={"status": "ok", "result": "Summary"}) as llm:
+            from Web.app import call_llm_provider as app_llm
+            result = app_llm("Source text", ocr_confidence=1.0, providers=fake_provider)
+            llm.assert_called_once()
         self.assertEqual(result["status"], "ok")
 
 

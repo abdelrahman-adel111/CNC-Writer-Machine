@@ -5,7 +5,7 @@ import time
 import unittest
 from pathlib import Path
 from threading import Event
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pymupdf
 from PIL import Image
@@ -14,13 +14,12 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from Web.app import (
-    OCR_WORKER_TIMEOUT_SECONDS,
+    APP_BUILD_ID,
     OCR_SECONDS_PER_SCANNED_PAGE,
+    OCR_WORKER_TIMEOUT_SECONDS,
     PROCESSING_JOBS,
     PROCESSING_JOBS_LOCK,
-    VLM_SERVICE_TIMEOUT_SECONDS,
     app,
-    call_vlm_service,
     ocr_worker_timeout,
 )
 
@@ -106,15 +105,14 @@ class ProcessingFlowTests(unittest.TestCase):
             self.assertTrue(continue_ocr.wait(5))
             return ocr_result
 
-        def fake_model(_text, task, ocr_confidence):
-            self.assertEqual(task, "summary")
+        def fake_model(_text, ocr_confidence=1.0):
             self.assertEqual(ocr_confidence, 0.95)
             model_started.set()
             self.assertTrue(continue_model.wait(5))
             return {"status": "ok", "result": "Grounded summary"}
 
         with patch("Web.app.run_ocr_isolated", side_effect=fake_ocr), patch(
-            "Web.app.call_vlm_service", side_effect=fake_model
+            "Web.app.call_llm_provider", side_effect=fake_model
         ):
             response = self.client.post(
                 "/process",
@@ -154,7 +152,7 @@ class ProcessingFlowTests(unittest.TestCase):
             )
             self.assertEqual(approved.status_code, 200)
             approved_html = approved.get_data(as_text=True)
-            self.assertIn("Approve &amp; Generate G-Code", approved_html)
+            self.assertIn("Approve &amp; Lock Toolpath", approved_html)
 
             with PROCESSING_JOBS_LOCK:
                 upload_name = PROCESSING_JOBS[job_id]["result"]["preview_url"].split("/")[-1]
@@ -178,7 +176,7 @@ class ProcessingFlowTests(unittest.TestCase):
             "warning": None,
         }
         with patch("Web.app.run_ocr_isolated", return_value=result), patch(
-            "Web.app.call_vlm_service"
+            "Web.app.call_llm_provider"
         ) as model:
             response = self.client.post(
                 "/process",
@@ -195,7 +193,7 @@ class ProcessingFlowTests(unittest.TestCase):
             self.assertIn("text recognition confidence was below 90%", html)
             page.close()
 
-    def test_vlm_failure_does_not_hide_completed_ocr_result(self):
+    def test_llm_failure_does_not_hide_completed_ocr_result(self):
         result = {
             "status": "ok",
             "ocr_status": "ready",
@@ -210,8 +208,8 @@ class ProcessingFlowTests(unittest.TestCase):
             "warning": None,
         }
         with patch("Web.app.run_ocr_isolated", return_value=result), patch(
-            "Web.app.call_vlm_service",
-            side_effect=RuntimeError("Ollama timed out"),
+            "Web.app.call_llm_provider",
+            side_effect=RuntimeError("LLM timed out"),
         ):
             response = self.client.post(
                 "/process",
@@ -226,7 +224,7 @@ class ProcessingFlowTests(unittest.TestCase):
         self.assertEqual(model_result["model_status"], "offline")
         self.assertEqual(
             model_result["ai_result"],
-            "Local AI service (Ollama) is offline — showing extracted text only.",
+            "Cloud LLM service unavailable — showing extracted text only.",
         )
         self.assertFalse(model_result["model_input_truncated"])
         result_page = self.client.get(completed["result_url"])
@@ -250,7 +248,7 @@ class ProcessingFlowTests(unittest.TestCase):
             "warning": None,
         }
         with patch("Web.app.run_ocr_isolated", return_value=ocr_result), patch(
-            "Web.app.call_vlm_service",
+            "Web.app.call_llm_provider",
             return_value={
                 "status": "ok",
                 "result": "Lecture summary",
@@ -295,7 +293,7 @@ class ProcessingFlowTests(unittest.TestCase):
         }
 
         with patch("Web.app.run_ocr_isolated", return_value=result) as ocr, patch(
-            "Web.app.call_vlm_service",
+            "Web.app.call_llm_provider",
             return_value={"status": "ok", "result": "PDF summary"},
         ):
             response = self.client.post(
@@ -334,7 +332,7 @@ class ProcessingFlowTests(unittest.TestCase):
         document.close()
 
         with patch(
-            "Web.app.call_vlm_service",
+            "Web.app.call_llm_provider",
             return_value={"status": "ok", "result": "Direct PDF summary"},
         ):
             response = self.client.post(
@@ -377,21 +375,7 @@ class ProcessingFlowTests(unittest.TestCase):
 
     def test_health_reports_current_build_for_launcher_staleness_check(self):
         health = self.client.get("/health").get_json()
-        self.assertEqual(health["version"], "auto-pdf-text-v7")
-
-    def test_vlm_http_request_timeout_is_bounded(self):
-        response = MagicMock()
-        response.__enter__.return_value = response
-        response.read.return_value = b'{"status":"ok","result":"summary"}'
-        with patch("Web.app.urllib.request.urlopen", return_value=response) as urlopen:
-            result = call_vlm_service("Document text")
-
-        self.assertEqual(result["status"], "ok")
-        self.assertEqual(
-            urlopen.call_args.kwargs["timeout"], VLM_SERVICE_TIMEOUT_SECONDS
-        )
-        self.assertLessEqual(VLM_SERVICE_TIMEOUT_SECONDS, 100)
-        self.assertGreater(VLM_SERVICE_TIMEOUT_SECONDS, 90)
+        self.assertEqual(health["version"], APP_BUILD_ID)
 
     def test_upload_form_is_locked_to_english_without_language_selector(self):
         response = self.client.get("/")
@@ -414,7 +398,7 @@ class ProcessingFlowTests(unittest.TestCase):
             "warning": None,
         }
         with patch("Web.app.run_ocr_isolated", return_value=result) as ocr, patch(
-            "Web.app.call_vlm_service",
+            "Web.app.call_llm_provider",
             return_value={"status": "ok", "result": "English summary"},
         ):
             response = self.client.post(

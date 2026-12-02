@@ -5,7 +5,6 @@ import subprocess
 import sys
 import threading
 import time
-import urllib.request
 import uuid
 import xml.etree.ElementTree as ET
 import zipfile
@@ -20,10 +19,15 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+LLM_DIR = PROJECT_ROOT / "llm"
+if str(LLM_DIR) not in sys.path:
+    sys.path.insert(0, str(LLM_DIR))
+
 SCRIPT2_DIR = PROJECT_ROOT / "Script2"
 if str(SCRIPT2_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT2_DIR))
 
+from llm_module import call_provider as call_llm_provider
 from Script1.pdf_utils import has_extractable_pdf_text
 from config import PlotterConfig
 from script2_main import plan_pages, run_pipeline
@@ -47,7 +51,6 @@ JOB_RETENTION_SECONDS = 60 * 60
 OCR_WORKER_TIMEOUT_SECONDS = 120
 OCR_WORKER_MAX_TIMEOUT_SECONDS = 1800
 OCR_SECONDS_PER_SCANNED_PAGE = 120
-VLM_SERVICE_TIMEOUT_SECONDS = 100
 APP_BUILD_ID = "script2-integrated-v1"
 ANSI_ESCAPE_PATTERN = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 
@@ -222,37 +225,6 @@ def run_ocr_isolated(source_path: Path, languages: list[str]) -> dict:
     finally:
         if output_path.exists():
             output_path.unlink()
-
-
-def call_vlm_service(
-    text: str, task: str = "summary", ocr_confidence: float = 1.0
-) -> dict:
-    payload = json.dumps({
-        "text": text,
-        "task": task,
-        "language": "en",
-        "ocr_confidence": ocr_confidence,
-    }).encode("utf-8")
-
-    req = urllib.request.Request(
-        "http://127.0.0.1:8001/analyze",
-        data=payload,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-
-    try:
-        with urllib.request.urlopen(
-            req, timeout=VLM_SERVICE_TIMEOUT_SECONDS
-        ) as response:
-            return json.loads(response.read().decode("utf-8"))
-    except Exception as exc:
-        app.logger.warning("VLM service request failed: %s", exc)
-        return {
-            "status": "error",
-            "result": f"VLM service is not available right now. {exc}",
-            "source": "fallback"
-        }
 
 
 def cleanup_expired_uploads(upload_dir: Path) -> None:
@@ -446,12 +418,12 @@ def process_upload_job(
                 job_id,
                 stage="summarize",
                 progress=60,
-                message="Summarizing the extracted text with local AI...",
+                message="Summarizing the extracted text with AI...",
                 current_step="summarize",
                 completed_steps=completed_steps,
                 result=context,
             )
-            run_vlm_summary(job_id, context["raw_text"], context["ocr_confidence"])
+            run_llm_summary(job_id, context["raw_text"], context["ocr_confidence"])
             with PROCESSING_JOBS_LOCK:
                 job = PROCESSING_JOBS.get(job_id)
                 if job is not None and job.get("result") is not None:
@@ -501,12 +473,11 @@ def process_upload_job(
         update_job(job_id, stage="failed", error=str(exc), message="Unable to complete processing.")
 
 
-def run_vlm_summary(job_id: str, text: str, ocr_confidence: float) -> None:
+def run_llm_summary(job_id: str, text: str, ocr_confidence: float) -> None:
     response = {}
     try:
-        response = call_vlm_service(
+        response = call_llm_provider(
             text,
-            task="summary",
             ocr_confidence=ocr_confidence,
         )
         model_status = "complete" if response.get("status") == "ok" else "error"
@@ -517,13 +488,13 @@ def run_vlm_summary(job_id: str, text: str, ocr_confidence: float) -> None:
             else "The model returned an empty summary."
         )
         if model_status == "error":
-            app.logger.warning("VLM summary failed for job %s: %s", job_id, ai_result)
-            ai_result = "Local AI service (Ollama) is offline — showing extracted text only."
+            app.logger.warning("LLM summary failed for job %s: %s", job_id, ai_result)
+            ai_result = "Cloud LLM service unavailable — showing extracted text only."
             model_status = "offline"
     except Exception as exc:
-        app.logger.exception("VLM summary job %s failed", job_id)
+        app.logger.exception("LLM summary job %s failed", job_id)
         model_status = "offline"
-        ai_result = "Local AI service (Ollama) is offline — showing extracted text only."
+        ai_result = "Cloud LLM service unavailable — showing extracted text only."
 
     with PROCESSING_JOBS_LOCK:
         job = PROCESSING_JOBS.get(job_id)

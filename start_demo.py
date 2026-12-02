@@ -1,16 +1,16 @@
+import json
 import os
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-VLM_BUILD_ID = "vlm-cpu-inference-v4"
-WEB_BUILD_ID = "auto-pdf-text-v7"
+WEB_BUILD_ID = "script2-integrated-v1"
 
 
 def wait_for(url: str, timeout: int = 30) -> bool:
-    import urllib.request
     start = time.time()
     while time.time() - start < timeout:
         try:
@@ -24,9 +24,6 @@ def wait_for(url: str, timeout: int = 30) -> bool:
 
 
 def service_version(url: str):
-    import json
-    import urllib.request
-
     try:
         with urllib.request.urlopen(url, timeout=3) as response:
             health = json.loads(response.read().decode("utf-8"))
@@ -40,12 +37,6 @@ def main() -> int:
     env["PYTHONPATH"] = str(ROOT) + os.pathsep + env.get("PYTHONPATH", "")
 
     services = [
-        (
-            "VLM",
-            "http://127.0.0.1:8001/health",
-            ROOT / "VLM" / "app.py",
-            VLM_BUILD_ID,
-        ),
         (
             "Web app",
             "http://127.0.0.1:5000/health",

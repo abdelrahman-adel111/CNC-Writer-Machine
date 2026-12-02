@@ -48,6 +48,7 @@ temp/
 tmp/
 output/
 outputs/
+llm/ai_output.json
 
 # OS & editor files
 .DS_Store
