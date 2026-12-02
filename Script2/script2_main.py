@@ -3,15 +3,11 @@ script2_main.py
 Main Orchestrator for Script 2:
 Takes final text -> prepares & paginates -> generates paths -> validates bounds ->
 converts to stepper commands -> transmits to PIC16F877A via cnc_sender.py.
-
-Usage:
-    python script2_main.py --port COM3 --text "Hello CNC World!"
-    python script2_main.py --port COM3 --file input.txt --dry-run
 """
 
 import argparse
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
 from config import PlotterConfig
 from text_processor import TextLayoutEngine
@@ -34,12 +30,84 @@ def execute_commands_on_cnc(cnc: CNCSender, commands: List[MotionCommand]) -> No
             raise ValueError(f"Unsupported motion op: {cmd.op}")
 
 
+def plan_pages(
+    raw_text: str,
+    config: Optional[PlotterConfig] = None,
+    unsupported_policy: str = "replace",
+    clamp_bounds: bool = True,
+) -> dict:
+    """
+    Plan per-page Hershey waypoints and PIC stepper commands without opening a serial port.
+    Used by the Web UI for 1:1 path simulation and protocol preview.
+    """
+    cfg = config or PlotterConfig()
+    if not raw_text or not raw_text.strip():
+        return {
+            "paper_width_mm": cfg.paper_width_mm,
+            "paper_height_mm": cfg.paper_height_mm,
+            "margin_mm": cfg.margin_mm,
+            "steps_per_mm_x": cfg.steps_per_mm_x,
+            "steps_per_mm_y": cfg.steps_per_mm_y,
+            "pages": [],
+            "protocol_preview": "; No text available to generate toolpath.",
+        }
+
+    layout = TextLayoutEngine(cfg)
+    planner = MotionPlanner(cfg, layout)
+
+    prepared_text = layout.prepare_text(raw_text, unsupported_policy=unsupported_policy)
+    wrapped_lines = layout.wrap_text(prepared_text)
+    pages = layout.paginate(wrapped_lines)
+
+    pages_payload = []
+    preview_lines = [
+        f"; Script 2 PIC16F877A Stepper Protocol ({cfg.steps_per_mm_x:.0f} steps/mm)",
+        f"; Paper: {cfg.paper_width_mm:.0f}x{cfg.paper_height_mm:.0f}mm | Margin: {cfg.margin_mm:.0f}mm",
+    ]
+
+    for page_idx, page_lines in enumerate(pages, start=1):
+        waypoints = planner.generate_page_paths(page_lines)
+        safe_waypoints = planner.validate_bounds(waypoints, clamp=clamp_bounds)
+        commands = planner.waypoints_to_commands(safe_waypoints, return_home=True)
+        cmd_strings = [cmd.to_protocol_str() for cmd in commands]
+
+        pages_payload.append({
+            "page_number": page_idx,
+            "waypoints": [
+                {
+                    "pen_down": wp.pen_down,
+                    "x_mm": round(wp.x_mm, 3),
+                    "y_mm": round(wp.y_mm, 3),
+                }
+                for wp in safe_waypoints
+            ],
+            "commands": cmd_strings,
+        })
+
+        preview_lines.append(f"\n; --- Page {page_idx}/{len(pages)} ({len(cmd_strings)} cmds) ---")
+        preview_lines.append("H")
+        preview_lines.extend(cmd_strings[:250])
+        if len(cmd_strings) > 250:
+            preview_lines.append(f"; ... ({len(cmd_strings) - 250} more commands on Page {page_idx})")
+
+    return {
+        "paper_width_mm": cfg.paper_width_mm,
+        "paper_height_mm": cfg.paper_height_mm,
+        "margin_mm": cfg.margin_mm,
+        "steps_per_mm_x": cfg.steps_per_mm_x,
+        "steps_per_mm_y": cfg.steps_per_mm_y,
+        "pages": pages_payload,
+        "protocol_preview": "\n".join(preview_lines),
+    }
+
+
 def run_pipeline(
     raw_text: str,
     config: PlotterConfig,
     dry_run: bool = False,
     unsupported_policy: str = "replace",
     clamp_bounds: bool = False,
+    auto_advance_pages: bool = False,
 ) -> List[List[MotionCommand]]:
     """
     Full Script 2 processing pipeline returning per-page MotionCommand lists.
@@ -48,20 +116,14 @@ def run_pipeline(
     layout = TextLayoutEngine(config)
     planner = MotionPlanner(config, layout)
 
-    # 1. Text Preparing
     prepared_text = layout.prepare_text(raw_text, unsupported_policy=unsupported_policy)
-
-    # 2. Word Wrapping & Pagination
     wrapped_lines = layout.wrap_text(prepared_text)
     pages = layout.paginate(wrapped_lines)
 
     all_page_commands: List[List[MotionCommand]] = []
-    for page_idx, page_lines in enumerate(pages, start=1):
-        # 3. Glyph to Path Generation
+    for page_lines in pages:
         waypoints = planner.generate_page_paths(page_lines)
-        # 4. Bounds Validation (Safety Gate)
         safe_waypoints = planner.validate_bounds(waypoints, clamp=clamp_bounds)
-        # 5. Steps & Commands Conversion
         commands = planner.waypoints_to_commands(safe_waypoints, return_home=True)
         all_page_commands.append(commands)
 
@@ -74,14 +136,13 @@ def run_pipeline(
                 print(f"  ... ({len(cmds) - 15} more commands)")
         return all_page_commands
 
-    # 6. Serial Transmission via cnc_sender.py
     cnc = CNCSender(port=config.serial_port, baud=config.baud_rate, timeout=config.serial_timeout_s)
     try:
         cnc.home()
         for page_idx, commands in enumerate(all_page_commands, start=1):
             print(f"[Page {page_idx}/{len(all_page_commands)}] Sending {len(commands)} commands...")
             execute_commands_on_cnc(cnc, commands)
-            if page_idx < len(all_page_commands):
+            if page_idx < len(all_page_commands) and not auto_advance_pages:
                 input(f"Page {page_idx} finished. Load next A4 sheet and press Enter to continue...")
         print("All pages plotted successfully.")
     except CNCError as err:

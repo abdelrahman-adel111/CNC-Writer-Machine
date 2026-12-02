@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CNC Smart Writer — Verification &amp; G-Code</title>
+  <title>CNC Smart Writer — Verification &amp; Toolpath</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -42,8 +42,8 @@
     <section class="w-full max-w-6xl mx-auto space-y-6">
       <div class="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 class="text-2xl sm:text-3xl font-bold tracking-tight">Verification &amp; G-Code</h1>
-          <p class="mt-1 text-sm" style="color: var(--text-muted);">Review the text carefully before preparing CNC output.</p>
+          <h1 class="text-2xl sm:text-3xl font-bold tracking-tight">Verification &amp; Hardware Toolpath</h1>
+          <p class="mt-1 text-sm" style="color: var(--text-muted);">Review the text carefully before locking the Script 2 Hershey toolpath.</p>
         </div>
         <a href="/" class="px-4 py-2 text-xs font-semibold btn-ghost">New Input</a>
       </div>
@@ -75,40 +75,52 @@
 
         <label class="flex items-start gap-2.5 text-sm cursor-pointer select-none leading-relaxed" style="color: var(--text-muted);">
           <input type="checkbox" name="approve" value="yes" id="confirm-verify-checkbox" onchange="onConfirmCheckboxToggle()" {% if human_approved %}checked{% endif %} class="mt-0.5 w-4 h-4 rounded accent-orange-500 cursor-pointer">
-          <span>I have reviewed and verified the text for CNC output.</span>
+          <span>I have reviewed and verified the text for CNC hardware plotting.</span>
         </label>
         <button type="submit" id="approve-plot-btn" {% if not human_approved %}disabled{% endif %} class="w-full py-3.5 px-5 text-sm btn-accent disabled:opacity-35 disabled:cursor-not-allowed">
-          Approve &amp; Generate G-Code
+          Approve &amp; Lock Toolpath
         </button>
       </form>
 
       <section class="studio-card p-5 sm:p-7 space-y-5" aria-labelledby="toolpath-heading">
         <div class="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 id="toolpath-heading" class="text-lg font-bold tracking-tight">Toolpath Preview</h2>
+            <h2 id="toolpath-heading" class="text-lg font-bold tracking-tight">1:1 Hardware Toolpath Simulation</h2>
           </div>
-          <p id="telemetry-readout" class="font-mono-tech text-xs" style="color: var(--text-muted);" aria-live="polite">X 000.0 mm · Y 000.0 mm</p>
+          <p id="telemetry-readout" class="font-mono-tech text-xs" style="color: var(--text-muted);" aria-live="polite">P1/1 · X 000.0 mm · Y 000.0 mm</p>
         </div>
 
         <div id="workbed-container" class="relative w-full rounded-2xl overflow-y-auto overflow-x-hidden border" style="max-height: 520px; border-color: var(--border-hairline); background: var(--canvas-bg);">
-          <canvas id="cnc-workbed-canvas" class="block w-full" aria-label="A4 CNC workbed grid and text toolpath preview"></canvas>
+          <canvas id="cnc-workbed-canvas" class="block w-full" aria-label="A4 CNC workbed grid and Hershey vector toolpath simulation"></canvas>
         </div>
 
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex flex-wrap items-center gap-2">
             <button type="button" onclick="openGcodeModal()" id="inspect-gcode-btn" class="px-3.5 py-2 text-xs font-semibold btn-ghost">
-              Inspect G-Code
+              Inspect PIC Commands
+            </button>
+            <button type="button" onclick="animateToolpath()" class="px-3.5 py-2 text-xs font-semibold btn-ghost">
+              Replay Simulation
             </button>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <button type="button" id="download-txt-btn" {% if not human_approved %}disabled{% endif %} onclick="downloadOutputFile('txt')" class="px-4 py-2.5 text-xs font-semibold btn-ghost disabled:opacity-35 disabled:cursor-not-allowed">Download .TXT</button>
-            <button type="button" id="download-gcode-btn" {% if not human_approved %}disabled{% endif %} onclick="downloadOutputFile('gcode')" class="px-4 py-2.5 text-xs font-semibold btn-accent disabled:opacity-35 disabled:cursor-not-allowed">Download .GCODE</button>
+            <button type="button" id="download-gcode-btn" {% if not human_approved %}disabled{% endif %} onclick="downloadOutputFile('gcode')" class="px-4 py-2.5 text-xs font-semibold btn-ghost disabled:opacity-35 disabled:cursor-not-allowed">Download Protocol</button>
           </div>
         </div>
 
-        {% if not human_approved %}
-        <p id="export-lock-message" class="text-xs" style="color: var(--text-muted);">Approve the verified text above to enable downloads.</p>
-        {% endif %}
+        <div class="pt-4 border-t flex flex-wrap items-center justify-between gap-3" style="border-color: var(--border-hairline);">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <label for="serial-port-input" class="text-xs font-semibold" style="color: var(--text-muted);">Serial Port:</label>
+            <input type="text" id="serial-port-input" value="COM3" class="w-28 px-3 py-2 text-xs font-mono-tech studio-input" placeholder="COM3">
+            <button type="button" id="start-cnc-btn" {% if not human_approved %}disabled{% endif %} onclick="startHardwarePlot()" class="px-4 py-2.5 text-xs font-semibold btn-accent disabled:opacity-35 disabled:cursor-not-allowed">
+              Start CNC Plotter
+            </button>
+          </div>
+          <p id="hardware-status-text" class="text-xs font-mono-tech" style="color: var(--text-muted);">
+            {% if human_approved %}Ready to stream commands to PIC16F877A.{% else %}Approve the verified text above to unlock hardware plotting and downloads.{% endif %}
+          </p>
+        </div>
       </section>
     </section>
   </main>
@@ -117,16 +129,16 @@
     <div class="p-5 sm:p-7 space-y-4">
       <div class="flex items-start justify-between gap-4">
         <div>
-          <h2 id="gcode-modal-title" class="text-lg font-bold tracking-tight">Generated G-Code</h2>
-          <p id="gcode-modal-description" class="mt-1 text-xs" style="color: var(--text-muted);">Starter pen-plotter commands for the current text.</p>
+          <h2 id="gcode-modal-title" class="text-lg font-bold tracking-tight">PIC16F877A Stepper Protocol</h2>
+          <p id="gcode-modal-description" class="mt-1 text-xs" style="color: var(--text-muted);">Relative step commands generated by Script 2 (U, D, M dx dy, H).</p>
         </div>
-        <span class="font-mono-tech text-[10px] px-2 py-1 rounded-md" style="background: var(--accent-soft); color: var(--accent);">G21 · G90</span>
+        <span class="font-mono-tech text-[10px] px-2 py-1 rounded-md" style="background: var(--accent-soft); color: var(--accent);">SCRIPT 2</span>
       </div>
       <pre class="gcode-modal-code p-4 font-mono-tech text-xs leading-relaxed"><code id="gcode-modal-content">{{ gcode_preview }}</code></pre>
       <p id="gcode-copy-status" class="min-h-4 text-xs" aria-live="polite" style="color: var(--text-muted);"></p>
       <div class="flex justify-end gap-2">
         <button type="button" onclick="closeGcodeModal()" class="px-4 py-2.5 text-xs font-semibold btn-ghost">Close</button>
-        <button type="button" id="copy-gcode-btn" onclick="copyGcode()" class="px-4 py-2.5 text-xs font-semibold btn-accent">Copy G-Code</button>
+        <button type="button" id="copy-gcode-btn" onclick="copyGcode()" class="px-4 py-2.5 text-xs font-semibold btn-accent">Copy Protocol</button>
       </div>
     </div>
   </dialog>
@@ -138,13 +150,6 @@
     let currentTheme = localStorage.getItem("cnc-smart-writer-theme") || "obsidian";
     if (!["obsidian", "bento"].includes(currentTheme)) currentTheme = "obsidian";
 
-    const A4_WIDTH_MM = 210;
-    const A4_HEIGHT_MM = 297;
-    const MARGIN_X_MM = 12;
-    const MAX_X_MM = 198;
-    const START_Y_MM = 16;
-    const END_Y_MM = 282;
-    const LINE_STEP_MM = 10.5;
     const PAGE_GAP_PX = 24;
 
     function setTheme(theme) {
@@ -163,11 +168,13 @@
 
     const jobId = {{ job_id|tojson }};
     const approved = {{ human_approved|tojson }};
+    let script2Plan = {{ script2_plan|tojson }};
     const textEditor = document.getElementById("verified-text-editor");
     const confirmation = document.getElementById("confirm-verify-checkbox");
     const approveButton = document.getElementById("approve-plot-btn");
     const downloadTextButton = document.getElementById("download-txt-btn");
     const downloadGcodeButton = document.getElementById("download-gcode-btn");
+    const startCncButton = document.getElementById("start-cnc-btn");
     const gcodeModal = document.getElementById("gcode-modal");
     const gcodeModalContent = document.getElementById("gcode-modal-content");
     const gcodeCopyStatus = document.getElementById("gcode-copy-status");
@@ -175,30 +182,51 @@
     let isApproved = approved;
     let plotProgress = 1;
     let plotAnimFrame = null;
+    let planDebounceTimer = null;
 
     function onConfirmCheckboxToggle() {
-      approveButton.disabled = !confirmation.checked || !textEditor.value.trim();
-      downloadTextButton.disabled = !isApproved || !confirmation.checked;
-      downloadGcodeButton.disabled = !isApproved || !confirmation.checked;
+      const canApprove = confirmation.checked && Boolean(textEditor.value.trim());
+      approveButton.disabled = !canApprove;
+      const unlocked = isApproved && confirmation.checked;
+      downloadTextButton.disabled = !unlocked;
+      downloadGcodeButton.disabled = !unlocked;
+      startCncButton.disabled = !unlocked;
     }
 
     function handleVerifiedTextChange() {
-      updateGcodePreview();
       if (isApproved) {
         isApproved = false;
         confirmation.checked = false;
         downloadTextButton.disabled = true;
         downloadGcodeButton.disabled = true;
-        document.getElementById("export-lock-message")?.classList.remove("hidden");
+        startCncButton.disabled = true;
+        document.getElementById("hardware-status-text").textContent = "Text changed — re-approve above to unlock hardware plotting.";
       }
       onConfirmCheckboxToggle();
-      resizeWorkbedCanvas();
-      drawWorkbedCanvas(1);
+      clearTimeout(planDebounceTimer);
+      planDebounceTimer = setTimeout(refreshScript2Plan, 260);
+    }
+
+    async function refreshScript2Plan() {
+      try {
+        const res = await fetch("/api/plan-path", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: textEditor.value }),
+        });
+        if (!res.ok) return;
+        script2Plan = await res.json();
+        gcodeModalContent.textContent = script2Plan.protocol_preview || "";
+        resizeWorkbedCanvas();
+        drawWorkbedCanvas(1);
+      } catch (err) {
+        console.warn("Could not refresh Script 2 plan:", err);
+      }
     }
 
     function openGcodeModal() {
       gcodeCopyStatus.textContent = "";
-      copyGcodeButton.textContent = "Copy G-Code";
+      copyGcodeButton.textContent = "Copy Protocol";
       gcodeModal.showModal();
     }
 
@@ -208,7 +236,7 @@
 
     function showCopiedFeedback() {
       copyGcodeButton.textContent = "Copied";
-      gcodeCopyStatus.textContent = "G-Code copied to the clipboard.";
+      gcodeCopyStatus.textContent = "PIC commands copied to the clipboard.";
     }
 
     async function copyGcode() {
@@ -217,98 +245,8 @@
         await navigator.clipboard.writeText(code);
         showCopiedFeedback();
       } catch {
-        const copyField = document.createElement("textarea");
-        copyField.value = code;
-        copyField.setAttribute("readonly", "");
-        copyField.style.position = "fixed";
-        copyField.style.opacity = "0";
-        document.body.appendChild(copyField);
-        let copied = false;
-        try {
-          copyField.select();
-          copied = document.execCommand("copy");
-        } catch {
-          copied = false;
-        } finally {
-          copyField.remove();
-        }
-        if (copied) {
-          showCopiedFeedback();
-        } else {
-          gcodeCopyStatus.textContent = "Copy was blocked. Select the G-Code above and copy it manually.";
-        }
+        gcodeCopyStatus.textContent = "Copy was blocked. Select the commands above and copy manually.";
       }
-    }
-
-    function getWrappedLines(ctx, scale) {
-      const rawLines = textEditor.value.split("\n").map(line => line.trim()).filter(Boolean);
-      const maxWidthPx = (MAX_X_MM - MARGIN_X_MM) * scale;
-      const wrapped = [];
-
-      rawLines.forEach(line => {
-        const words = line.split(/\s+/);
-        let currentLine = "";
-
-        words.forEach(word => {
-          const candidate = currentLine ? `${currentLine} ${word}` : word;
-          if (ctx.measureText(candidate).width <= maxWidthPx || !currentLine) {
-            currentLine = candidate;
-          } else {
-            wrapped.push(currentLine);
-            currentLine = word;
-          }
-        });
-
-        if (currentLine) {
-          wrapped.push(currentLine);
-        }
-      });
-
-      return wrapped;
-    }
-
-    function buildPaginatedItems(ctx, scale) {
-      const lines = getWrappedLines(ctx, scale);
-      const maxRowsPerPage = Math.max(1, Math.floor((END_Y_MM - START_Y_MM) / LINE_STEP_MM) + 1);
-      const items = [];
-
-      lines.forEach((line, idx) => {
-        const pageIndex = Math.floor(idx / maxRowsPerPage);
-        const rowOnPage = idx % maxRowsPerPage;
-        const yMm = START_Y_MM + rowOnPage * LINE_STEP_MM;
-        items.push({ line, pageIndex, rowOnPage, yMm });
-      });
-
-      const pageCount = Math.max(1, Math.ceil(lines.length / maxRowsPerPage));
-      return { items, pageCount };
-    }
-
-    function updateGcodePreview() {
-      const tempCanvas = document.createElement("canvas");
-      const tempCtx = tempCanvas.getContext("2d");
-      const scale = 3.2;
-      tempCtx.font = `600 ${Math.max(10, scale * 4.2)}px "JetBrains Mono", monospace`;
-      const { items } = buildPaginatedItems(tempCtx, scale);
-
-      const gcodeLines = [
-        "; CNC Smart Writer — Starter Pen Plotter Program",
-        "; Human-verified text preparation (motion placeholders)",
-        "G21 ; Set units to millimeters",
-        "G90 ; Absolute positioning",
-        "G00 Z5.0 ; Pen UP (safe clearance)",
-        ""
-      ];
-      items.forEach(({ line, pageIndex, yMm }, index) => {
-        const xEnd = Math.min(MAX_X_MM, MARGIN_X_MM + line.length * 4.8).toFixed(1);
-        gcodeLines.push(`; Page ${pageIndex + 1} · Line ${index + 1}: ${line}`);
-        gcodeLines.push(`G00 X${MARGIN_X_MM.toFixed(1)} Y${yMm.toFixed(1)}`);
-        gcodeLines.push("G01 Z0.0 F600 ; Pen DOWN");
-        gcodeLines.push(`G01 X${xEnd} Y${yMm.toFixed(1)} F1200`);
-        gcodeLines.push("G00 Z5.0 ; Pen UP");
-        gcodeLines.push("");
-      });
-      gcodeLines.push("G00 X0.0 Y0.0 ; Return to origin", "M30 ; End program");
-      gcodeModalContent.textContent = gcodeLines.join("\n");
     }
 
     function getLayoutMetrics() {
@@ -318,18 +256,17 @@
       const leftPad = 14;
       const rightPad = 14 + scrollbarAllowance;
       const containerWidth = Math.max(280, rect.width || container.clientWidth || 800);
-      const usableWidth = Math.max(180, containerWidth - leftPad - rightPad);
-      const bedWidth = usableWidth;
-      const scale = bedWidth / A4_WIDTH_MM;
-      const bedHeight = A4_HEIGHT_MM * scale;
+      const bedWidth = Math.max(180, containerWidth - leftPad - rightPad);
+
+      const paperW = script2Plan?.paper_width_mm || 210;
+      const paperH = script2Plan?.paper_height_mm || 297;
+      const marginMm = script2Plan?.margin_mm || 10;
+      const pages = Array.isArray(script2Plan?.pages) ? script2Plan.pages : [];
+      const pageCount = Math.max(1, pages.length);
+
+      const scale = bedWidth / paperW;
+      const bedHeight = paperH * scale;
       const bedX = leftPad;
-
-      const tempCanvas = document.createElement("canvas");
-      const tempCtx = tempCanvas.getContext("2d");
-      const fontPx = Math.max(9, Math.min(16, scale * 3.4));
-      tempCtx.font = `600 ${fontPx}px "JetBrains Mono", monospace`;
-      const { items, pageCount } = buildPaginatedItems(tempCtx, scale);
-
       const topPad = 14;
       const bottomPad = 16;
       const contentHeight = pageCount * bedHeight + (pageCount - 1) * PAGE_GAP_PX + topPad + bottomPad;
@@ -343,9 +280,11 @@
         bedX,
         topPad,
         scale,
-        fontPx,
-        items,
-        pageCount
+        paperW,
+        paperH,
+        marginMm,
+        pages,
+        pageCount,
       };
     }
 
@@ -364,7 +303,7 @@
       cancelAnimationFrame(plotAnimFrame);
       plotProgress = 0;
       const startTime = performance.now();
-      const durationMs = 2100;
+      const durationMs = 2400;
       function step(now) {
         plotProgress = Math.min(1, (now - startTime) / durationMs);
         drawWorkbedCanvas(plotProgress);
@@ -383,9 +322,11 @@
         bedX,
         topPad,
         scale,
-        fontPx,
-        items,
-        pageCount
+        paperW,
+        paperH,
+        marginMm,
+        pages,
+        pageCount,
       } = getLayoutMetrics();
       if (!containerWidth || !totalHeight) return;
 
@@ -398,7 +339,6 @@
       const borderColor = styles.getPropertyValue("--canvas-border").trim();
 
       ctx.clearRect(0, 0, containerWidth, totalHeight);
-
       const getPageTopY = (pageIdx) => topPad + pageIdx * (bedHeight + PAGE_GAP_PX);
 
       for (let p = 0; p < pageCount; p++) {
@@ -411,22 +351,30 @@
         ctx.strokeRect(bedX, bedY, bedWidth, bedHeight);
 
         ctx.strokeStyle = gridColor;
-        for (let xMm = 10; xMm < A4_WIDTH_MM; xMm += 10) {
+        for (let xMm = 10; xMm < paperW; xMm += 10) {
           const x = bedX + xMm * scale;
-          ctx.lineWidth = xMm % 50 === 0 ? 1 : 0.6;
+          ctx.lineWidth = xMm % 50 === 0 ? 1 : 0.55;
           ctx.beginPath();
           ctx.moveTo(x, bedY);
           ctx.lineTo(x, bedY + bedHeight);
           ctx.stroke();
         }
-        for (let yMm = 10; yMm < A4_HEIGHT_MM; yMm += 10) {
+        for (let yMm = 10; yMm < paperH; yMm += 10) {
           const y = bedY + yMm * scale;
-          ctx.lineWidth = yMm % 50 === 0 ? 1 : 0.6;
+          ctx.lineWidth = yMm % 50 === 0 ? 1 : 0.55;
           ctx.beginPath();
           ctx.moveTo(bedX, y);
           ctx.lineTo(bedX + bedWidth, y);
           ctx.stroke();
         }
+
+        const mPx = marginMm * scale;
+        ctx.save();
+        ctx.strokeStyle = borderColor;
+        ctx.setLineDash([4, 4]);
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(bedX + mPx, bedY + mPx, bedWidth - 2 * mPx, bedHeight - 2 * mPx);
+        ctx.restore();
 
         ctx.strokeStyle = inkColor;
         ctx.lineWidth = 1.5;
@@ -439,57 +387,62 @@
 
         ctx.fillStyle = dimColor;
         ctx.font = '600 10px "JetBrains Mono", monospace';
-        ctx.fillText(`P${p + 1} · X0 Y0`, bedX + 8, bedY + 12);
+        ctx.fillText(`P${p + 1} · A4 (${paperW}×${paperH}mm) · Margin ${marginMm}mm`, bedX + 8, bedY + 12);
       }
 
-      const totalChars = items.reduce((sum, item) => sum + item.line.length, 0);
-      let charBudget = Math.floor(totalChars * progress);
-      let headX = bedX + MARGIN_X_MM * scale;
-      let headY = getPageTopY(0) + START_Y_MM * scale;
+      const totalWaypoints = pages.reduce((sum, pg) => sum + (pg.waypoints?.length || 0), 0);
+      let wpBudget = Math.floor(totalWaypoints * progress);
+      let headX = bedX + marginMm * scale;
+      let headY = getPageTopY(0) + marginMm * scale;
       let activePageIdx = 0;
 
-      ctx.font = `600 ${fontPx}px "JetBrains Mono", monospace`;
+      pages.forEach((pg, pageIdx) => {
+        const wps = pg.waypoints || [];
+        if (!wps.length || wpBudget <= 0) return;
 
-      items.forEach(({ line, pageIndex, yMm }) => {
-        const pageTopY = getPageTopY(pageIndex);
-        const yPos = pageTopY + yMm * scale;
-        const xStart = bedX + MARGIN_X_MM * scale;
-        const maxLinePx = (MAX_X_MM - MARGIN_X_MM) * scale;
-        const measuredWidth = Math.min(maxLinePx, ctx.measureText(line).width);
-        const lineEnd = xStart + measuredWidth;
+        const pageTopY = getPageTopY(pageIdx);
+        const countToDraw = Math.min(wps.length, wpBudget);
+        wpBudget -= countToDraw;
+        activePageIdx = pageIdx;
 
         ctx.save();
         ctx.beginPath();
         ctx.rect(bedX, pageTopY, bedWidth, bedHeight);
         ctx.clip();
 
-        ctx.strokeStyle = gridColor;
-        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = inkColor;
+        ctx.lineWidth = Math.max(1.15, scale * 0.34);
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+
+        let prevX = bedX;
+        let prevY = pageTopY;
+
         ctx.beginPath();
-        ctx.moveTo(xStart, yPos + 3);
-        ctx.lineTo(lineEnd, yPos + 3);
-        ctx.stroke();
-        ctx.setLineDash([]);
+        for (let i = 0; i < countToDraw; i++) {
+          const wp = wps[i];
+          const px = bedX + wp.x_mm * scale;
+          const py = pageTopY + wp.y_mm * scale;
 
-        if (charBudget > 0) {
-          const visibleText = line.slice(0, Math.min(line.length, charBudget));
-          ctx.fillStyle = inkColor;
-          ctx.fillText(visibleText, xStart, yPos, maxLinePx);
-          headX = Math.min(bedX + MAX_X_MM * scale, xStart + ctx.measureText(visibleText).width + 2);
-          headY = yPos - 3;
-          activePageIdx = pageIndex;
-          charBudget -= visibleText.length;
+          if (wp.pen_down) {
+            ctx.moveTo(prevX, prevY);
+            ctx.lineTo(px, py);
+          }
+          prevX = px;
+          prevY = py;
+          headX = px;
+          headY = py;
         }
-
+        ctx.stroke();
         ctx.restore();
       });
 
       ctx.save();
       ctx.beginPath();
-      ctx.arc(headX, headY, 5.5, 0, Math.PI * 2);
+      ctx.arc(headX, headY, 5.2, 0, Math.PI * 2);
       ctx.fillStyle = inkColor;
       ctx.shadowColor = inkColor;
-      ctx.shadowBlur = 14;
+      ctx.shadowBlur = 12;
       ctx.fill();
       ctx.beginPath();
       ctx.arc(headX, headY, 2, 0, Math.PI * 2);
@@ -500,12 +453,49 @@
       const activePageTopY = getPageTopY(activePageIdx);
       const mmX = Math.max(0, (headX - bedX) / scale).toFixed(1);
       const mmY = Math.max(0, (headY - activePageTopY) / scale).toFixed(1);
-      document.getElementById("telemetry-readout").textContent = `P${activePageIdx + 1} · X ${mmX} mm · Y ${mmY} mm`;
+      document.getElementById("telemetry-readout").textContent = `P${activePageIdx + 1}/${pageCount} · X ${mmX} mm · Y ${mmY} mm`;
     }
 
     function downloadOutputFile(ext) {
       if (!isApproved || !confirmation.checked) return;
       window.location.assign(`/download/${jobId}/${ext}`);
+    }
+
+    async function startHardwarePlot() {
+      if (!isApproved || !confirmation.checked) return;
+      const port = document.getElementById("serial-port-input").value.trim() || "COM3";
+      const statusEl = document.getElementById("hardware-status-text");
+      startCncButton.disabled = true;
+      statusEl.textContent = `Starting serial stream on ${port}...`;
+
+      try {
+        const res = await fetch(`/plot/${jobId}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ port }),
+        });
+        const data = await res.json();
+        statusEl.textContent = data.message || "Streaming started.";
+        if (!res.ok) {
+          startCncButton.disabled = false;
+          return;
+        }
+        const pollTimer = setInterval(async () => {
+          try {
+            const stRes = await fetch(`/plot-status/${jobId}`);
+            if (!stRes.ok) return;
+            const st = await stRes.json();
+            if (st.plot_status) statusEl.textContent = st.plot_status;
+            if (!st.plotting_active) {
+              clearInterval(pollTimer);
+              startCncButton.disabled = false;
+            }
+          } catch (_) {}
+        }, 1200);
+      } catch (err) {
+        statusEl.textContent = `Connection failed: ${err}`;
+        startCncButton.disabled = false;
+      }
     }
 
     setTheme(currentTheme);
@@ -514,7 +504,6 @@
       resizeWorkbedCanvas();
       drawWorkbedCanvas(plotProgress);
     });
-    updateGcodePreview();
     resizeWorkbedCanvas();
     animateToolpath();
   </script>

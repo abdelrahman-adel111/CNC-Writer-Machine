@@ -9,18 +9,24 @@ import urllib.request
 import uuid
 import xml.etree.ElementTree as ET
 import zipfile
+from io import BytesIO
 from pathlib import Path
 
-from flask import Flask, abort, render_template, request, send_file, send_from_directory
-from io import BytesIO
-from werkzeug.exceptions import RequestEntityTooLarge
 import pymupdf
+from flask import Flask, abort, render_template, request, send_file, send_from_directory
+from werkzeug.exceptions import RequestEntityTooLarge
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+SCRIPT2_DIR = PROJECT_ROOT / "Script2"
+if str(SCRIPT2_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT2_DIR))
+
 from Script1.pdf_utils import has_extractable_pdf_text
+from config import PlotterConfig
+from script2_main import plan_pages, run_pipeline
 
 app = Flask(__name__)
 MAX_FILE_BYTES = 16 * 1024 * 1024
@@ -42,7 +48,7 @@ OCR_WORKER_TIMEOUT_SECONDS = 120
 OCR_WORKER_MAX_TIMEOUT_SECONDS = 1800
 OCR_SECONDS_PER_SCANNED_PAGE = 120
 VLM_SERVICE_TIMEOUT_SECONDS = 100
-APP_BUILD_ID = "auto-pdf-text-v7"
+APP_BUILD_ID = "script2-integrated-v1"
 ANSI_ESCAPE_PATTERN = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 
 
@@ -94,7 +100,7 @@ def build_pipeline_steps(input_kind: str, processing_mode: str) -> list[dict]:
         steps.append({"key": "extract", "label": "Extract Text"})
     if processing_mode == "summarize":
         steps.append({"key": "summarize", "label": "AI Summarization"})
-    steps.append({"key": "gcode", "label": "Generate G-Code"})
+    steps.append({"key": "gcode", "label": "Generate Toolpath"})
     return steps
 
 
@@ -130,29 +136,15 @@ def summarize_text(text: str) -> str:
     return ". ".join(sentences[:3]) + "."
 
 
-def generate_starter_gcode(text: str) -> str:
-    gcode_lines = [
-        "; CNC Smart Writer — Starter Pen Plotter Program",
-        "; Human-verified text preparation (motion placeholders)",
-        "G21 ; Set units to millimeters",
-        "G90 ; Absolute positioning",
-        "G00 Z5.0 ; Pen UP (safe clearance)",
-        "",
-    ]
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    for line_number, line in enumerate(lines, start=1):
-        y = 24 + (line_number - 1) * 16
-        x_end = min(195, 14 + len(line) * 6.2)
-        gcode_lines.extend([
-            f"; Line {line_number}: {line}",
-            f"G00 X14.0 Y{y:.1f}",
-            "G01 Z0.0 F600 ; Pen DOWN",
-            f"G01 X{x_end:.1f} Y{y:.1f} F1200",
-            "G00 Z5.0 ; Pen UP",
-            "",
-        ])
-    gcode_lines.extend(["G00 X0.0 Y0.0 ; Return to origin", "M30 ; End program"])
-    return "\n".join(gcode_lines)
+def build_script2_plan(text: str) -> dict:
+    """Delegate layout, Hershey path planning, and PIC protocol generation to Script2."""
+    cfg = PlotterConfig()
+    return plan_pages(
+        raw_text=text or "",
+        config=cfg,
+        unsupported_policy="replace",
+        clamp_bounds=True,
+    )
 
 
 def run_ocr_isolated(source_path: Path, languages: list[str]) -> dict:
@@ -337,6 +329,8 @@ def build_result_context(
         ai_result = "OCR is complete. Preparing the model summary in the background..."
         model_status = "pending"
 
+    initial_plan = build_script2_plan(extracted_text)
+
     return {
         "filename": filename,
         "job_id": job_id,
@@ -367,7 +361,8 @@ def build_result_context(
         ),
         "reviewed_text": extracted_text,
         "human_approved": False,
-        "gcode_preview": generate_starter_gcode(extracted_text),
+        "script2_plan": initial_plan,
+        "gcode_preview": initial_plan["protocol_preview"],
     }
 
 
@@ -483,12 +478,15 @@ def process_upload_job(
             job_id,
             stage="gcode",
             progress=88,
-            message="Generating the G-Code preview...",
+            message="Generating Script 2 Hershey toolpath...",
             current_step="gcode",
             completed_steps=completed_steps,
             result=context,
         )
-        context["gcode_preview"] = generate_starter_gcode(context["reviewed_text"])
+        final_plan = build_script2_plan(context["reviewed_text"])
+        context["script2_plan"] = final_plan
+        context["gcode_preview"] = final_plan["protocol_preview"]
+
         update_job(
             job_id,
             stage="complete",
@@ -745,9 +743,9 @@ def completed_result(job_id: str):
             ), 202
         else:
             if job["result"].get("human_approved"):
-                job["result"]["gcode_preview"] = generate_starter_gcode(
-                    job["result"]["reviewed_text"]
-                )
+                updated_plan = build_script2_plan(job["result"]["reviewed_text"])
+                job["result"]["script2_plan"] = updated_plan
+                job["result"]["gcode_preview"] = updated_plan["protocol_preview"]
             return render_template("result.html", **job["result"])
     return render_template("index.html", error=f"Processing failed: {error}"), 500
 
@@ -808,7 +806,9 @@ def approve_review(job_id: str):
             abort(404)
         job["result"]["reviewed_text"] = reviewed_text
         job["result"]["human_approved"] = True
-        job["result"]["gcode_preview"] = generate_starter_gcode(reviewed_text)
+        updated_plan = build_script2_plan(reviewed_text)
+        job["result"]["script2_plan"] = updated_plan
+        job["result"]["gcode_preview"] = updated_plan["protocol_preview"]
         job["updated_at"] = time.time()
     return render_template("result.html", **job["result"])
 
@@ -839,7 +839,8 @@ def download_approved_gcode(job_id: str):
             abort(404)
         text = job["result"]["reviewed_text"]
 
-    data = BytesIO(generate_starter_gcode(text).encode("utf-8"))
+    protocol_text = build_script2_plan(text)["protocol_preview"]
+    data = BytesIO(protocol_text.encode("utf-8"))
     data.seek(0)
     return send_file(
         data,
@@ -847,6 +848,68 @@ def download_approved_gcode(job_id: str):
         as_attachment=True,
         download_name=f"{job_id}_approved.gcode",
     )
+
+
+@app.route("/api/plan-path", methods=["POST"])
+def api_plan_path():
+    data = request.get_json(silent=True) or {}
+    text = data.get("text", "")
+    return build_script2_plan(text)
+
+
+@app.route("/plot/<job_id>", methods=["POST"])
+def start_cnc_plot(job_id: str):
+    data = request.get_json(silent=True) or {}
+    port = (data.get("port") or "COM3").strip()
+
+    with PROCESSING_JOBS_LOCK:
+        job = PROCESSING_JOBS.get(job_id)
+        if job is None or not job.get("result", {}).get("human_approved"):
+            return {"status": "error", "message": "Approve the text before plotting."}, 400
+        if job.get("plotting_active"):
+            return {"status": "error", "message": "CNC is already plotting this job."}, 409
+        text_to_plot = job["result"]["reviewed_text"]
+        job["plotting_active"] = True
+        job["plot_status"] = f"Connecting to {port} and homing..."
+
+    def _plot_worker():
+        try:
+            cfg = PlotterConfig(serial_port=port)
+            run_pipeline(
+                raw_text=text_to_plot,
+                config=cfg,
+                dry_run=False,
+                unsupported_policy="replace",
+                clamp_bounds=True,
+                auto_advance_pages=True,
+            )
+            with PROCESSING_JOBS_LOCK:
+                if job_id in PROCESSING_JOBS:
+                    PROCESSING_JOBS[job_id]["plot_status"] = "Plotting completed successfully."
+        except Exception as exc:
+            app.logger.exception("CNC plotting failed for job %s", job_id)
+            with PROCESSING_JOBS_LOCK:
+                if job_id in PROCESSING_JOBS:
+                    PROCESSING_JOBS[job_id]["plot_status"] = f"Hardware error: {exc}"
+        finally:
+            with PROCESSING_JOBS_LOCK:
+                if job_id in PROCESSING_JOBS:
+                    PROCESSING_JOBS[job_id]["plotting_active"] = False
+
+    threading.Thread(target=_plot_worker, daemon=True).start()
+    return {"status": "started", "message": f"Sending Hershey toolpath to PIC on {port}..."}
+
+
+@app.route("/plot-status/<job_id>")
+def get_cnc_plot_status(job_id: str):
+    with PROCESSING_JOBS_LOCK:
+        job = PROCESSING_JOBS.get(job_id)
+        if job is None:
+            abort(404)
+        return {
+            "plotting_active": bool(job.get("plotting_active", False)),
+            "plot_status": job.get("plot_status", ""),
+        }
 
 
 if __name__ == "__main__":
