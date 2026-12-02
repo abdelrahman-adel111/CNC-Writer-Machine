@@ -99,9 +99,19 @@
             <button type="button" onclick="openGcodeModal()" id="inspect-gcode-btn" class="px-3.5 py-2 text-xs font-semibold btn-ghost">
               Inspect PIC Commands
             </button>
+            <button type="button" onclick="togglePauseResume()" id="pause-resume-btn" class="px-3.5 py-2 text-xs font-semibold btn-ghost">
+              Pause
+            </button>
             <button type="button" onclick="animateToolpath()" class="px-3.5 py-2 text-xs font-semibold btn-ghost">
               Replay Simulation
             </button>
+            <div class="flex items-center gap-1.5 pl-1" role="group" aria-label="Simulation Playback Speed">
+              <span class="text-xs font-semibold" style="color: var(--text-muted);">Speed:</span>
+              <button type="button" data-speed="0.05" onclick="setPlaybackSpeed(0.05)" class="speed-btn px-2.5 py-1.5 rounded-lg text-xs font-mono-tech font-semibold btn-ghost">0.05x</button>
+              <button type="button" data-speed="0.1" onclick="setPlaybackSpeed(0.1)" class="speed-btn px-2.5 py-1.5 rounded-lg text-xs font-mono-tech font-semibold btn-ghost">0.1x</button>
+              <button type="button" data-speed="0.25" onclick="setPlaybackSpeed(0.25)" class="speed-btn px-2.5 py-1.5 rounded-lg text-xs font-mono-tech font-semibold btn-ghost">0.25x</button>
+              <button type="button" data-speed="1" onclick="setPlaybackSpeed(1)" class="speed-btn px-2.5 py-1.5 rounded-lg text-xs font-mono-tech font-semibold btn-accent">1x</button>
+            </div>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <button type="button" id="download-txt-btn" {% if not human_approved %}disabled{% endif %} onclick="downloadOutputFile('txt')" class="px-4 py-2.5 text-xs font-semibold btn-ghost disabled:opacity-35 disabled:cursor-not-allowed">Download .TXT</button>
@@ -151,6 +161,7 @@
     if (!["obsidian", "bento"].includes(currentTheme)) currentTheme = "obsidian";
 
     const PAGE_GAP_PX = 24;
+    const BASE_DURATION_MS = 18000;
 
     function setTheme(theme) {
       currentTheme = theme;
@@ -175,14 +186,84 @@
     const downloadTextButton = document.getElementById("download-txt-btn");
     const downloadGcodeButton = document.getElementById("download-gcode-btn");
     const startCncButton = document.getElementById("start-cnc-btn");
+    const pauseResumeButton = document.getElementById("pause-resume-btn");
     const gcodeModal = document.getElementById("gcode-modal");
     const gcodeModalContent = document.getElementById("gcode-modal-content");
     const gcodeCopyStatus = document.getElementById("gcode-copy-status");
     const copyGcodeButton = document.getElementById("copy-gcode-btn");
     let isApproved = approved;
     let plotProgress = 1;
+    let elapsedScaledMs = BASE_DURATION_MS;
+    let lastFrameTime = null;
+    let isPaused = false;
+    let playbackSpeed = 1;
     let plotAnimFrame = null;
     let planDebounceTimer = null;
+
+    function syncPauseResumeButton() {
+      if (!pauseResumeButton) return;
+      if (isPaused) {
+        pauseResumeButton.textContent = "Resume";
+        pauseResumeButton.className = "px-3.5 py-2 text-xs font-semibold btn-accent";
+      } else {
+        pauseResumeButton.textContent = "Pause";
+        pauseResumeButton.className = "px-3.5 py-2 text-xs font-semibold btn-ghost";
+      }
+    }
+
+    function syncSpeedButtons() {
+      document.querySelectorAll(".speed-btn").forEach((btn) => {
+        const val = Number(btn.dataset.speed);
+        const active = val === playbackSpeed;
+        btn.className = `speed-btn px-2.5 py-1.5 rounded-lg text-xs font-mono-tech font-semibold ${active ? "btn-accent" : "btn-ghost"}`;
+      });
+    }
+
+    function setPlaybackSpeed(speed) {
+      const numericSpeed = Number(speed);
+      if (!Number.isFinite(numericSpeed) || numericSpeed <= 0) return;
+      if (!isPaused && plotProgress < 1 && lastFrameTime !== null) {
+        const now = performance.now();
+        elapsedScaledMs = Math.min(
+          BASE_DURATION_MS,
+          elapsedScaledMs + (now - lastFrameTime) * playbackSpeed
+        );
+        lastFrameTime = now;
+      }
+      playbackSpeed = numericSpeed;
+      syncSpeedButtons();
+    }
+
+    function togglePauseResume() {
+      if (!isPaused) {
+        if (plotAnimFrame !== null && lastFrameTime !== null) {
+          elapsedScaledMs = Math.min(
+            BASE_DURATION_MS,
+            elapsedScaledMs + (performance.now() - lastFrameTime) * playbackSpeed
+          );
+        }
+        isPaused = true;
+        lastFrameTime = null;
+        cancelAnimationFrame(plotAnimFrame);
+        plotAnimFrame = null;
+        drawWorkbedCanvas(plotProgress);
+        syncPauseResumeButton();
+        return;
+      }
+
+      isPaused = false;
+      syncPauseResumeButton();
+
+      if (plotProgress >= 1) {
+        plotProgress = 0;
+        elapsedScaledMs = 0;
+      } else {
+        elapsedScaledMs = plotProgress * BASE_DURATION_MS;
+      }
+      lastFrameTime = performance.now();
+      cancelAnimationFrame(plotAnimFrame);
+      plotAnimFrame = requestAnimationFrame(stepAnimation);
+    }
 
     function onConfirmCheckboxToggle() {
       const canApprove = confirmation.checked && Boolean(textEditor.value.trim());
@@ -217,6 +298,13 @@
         if (!res.ok) return;
         script2Plan = await res.json();
         gcodeModalContent.textContent = script2Plan.protocol_preview || "";
+        cancelAnimationFrame(plotAnimFrame);
+        plotAnimFrame = null;
+        isPaused = false;
+        lastFrameTime = null;
+        plotProgress = 1;
+        elapsedScaledMs = BASE_DURATION_MS;
+        syncPauseResumeButton();
         resizeWorkbedCanvas();
         drawWorkbedCanvas(1);
       } catch (err) {
@@ -299,17 +387,41 @@
       canvas.getContext("2d").setTransform(dpr, 0, 0, dpr, 0, 0);
     }
 
+    function stepAnimation(now) {
+      if (isPaused) {
+        plotAnimFrame = null;
+        return;
+      }
+      if (lastFrameTime === null) {
+        lastFrameTime = now;
+      }
+      const deltaMs = Math.max(0, now - lastFrameTime);
+      lastFrameTime = now;
+      elapsedScaledMs = Math.min(
+        BASE_DURATION_MS,
+        elapsedScaledMs + deltaMs * playbackSpeed
+      );
+      plotProgress = Math.min(1, elapsedScaledMs / BASE_DURATION_MS);
+      drawWorkbedCanvas(plotProgress);
+
+      if (plotProgress < 1) {
+        plotAnimFrame = requestAnimationFrame(stepAnimation);
+      } else {
+        plotAnimFrame = null;
+        lastFrameTime = null;
+      }
+    }
+
     function animateToolpath() {
       cancelAnimationFrame(plotAnimFrame);
+      plotAnimFrame = null;
+      isPaused = false;
+      syncPauseResumeButton();
       plotProgress = 0;
-      const startTime = performance.now();
-      const durationMs = 2400;
-      function step(now) {
-        plotProgress = Math.min(1, (now - startTime) / durationMs);
-        drawWorkbedCanvas(plotProgress);
-        if (plotProgress < 1) plotAnimFrame = requestAnimationFrame(step);
-      }
-      plotAnimFrame = requestAnimationFrame(step);
+      elapsedScaledMs = 0;
+      lastFrameTime = performance.now();
+      drawWorkbedCanvas(plotProgress);
+      plotAnimFrame = requestAnimationFrame(stepAnimation);
     }
 
     function drawWorkbedCanvas(progress) {
@@ -499,6 +611,8 @@
     }
 
     setTheme(currentTheme);
+    syncPauseResumeButton();
+    syncSpeedButtons();
     if (!approved) onConfirmCheckboxToggle();
     window.addEventListener("resize", () => {
       resizeWorkbedCanvas();
