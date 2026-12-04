@@ -1,0 +1,19 @@
+main
+	__CC2DW
+		____DoICP
+	UART1_Init
+	read_line
+		UART1_Data_Ready
+		UART1_Read
+	process
+		set_pen
+		UART1_Write_Text
+			UART1_Write
+		do_home
+			set_pen
+			pulse
+		parse_int
+			Mul_16x16_U
+		move_rel
+			pulse
+interrupt
