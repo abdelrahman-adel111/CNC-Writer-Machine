@@ -23,19 +23,23 @@ LLM_DIR = PROJECT_ROOT / "llm"
 if str(LLM_DIR) not in sys.path:
     sys.path.insert(0, str(LLM_DIR))
 
-SCRIPT2_DIR = PROJECT_ROOT / "Script2"
-if str(SCRIPT2_DIR) not in sys.path:
-    sys.path.insert(0, str(SCRIPT2_DIR))
+DOCUMENT_EXTRACTOR_DIR = PROJECT_ROOT / "document-extractor"
+if str(DOCUMENT_EXTRACTOR_DIR) not in sys.path:
+    sys.path.insert(0, str(DOCUMENT_EXTRACTOR_DIR))
+
+MOTION_CONTROLLER_DIR = PROJECT_ROOT / "motion-controller"
+if str(MOTION_CONTROLLER_DIR) not in sys.path:
+    sys.path.insert(0, str(MOTION_CONTROLLER_DIR))
 
 from llm_module import call_provider as call_llm_provider
-from Script1.pdf_utils import has_extractable_pdf_text
+from pdf_utils import has_extractable_pdf_text
 from config import PlotterConfig
-from script2_main import plan_pages, run_pipeline
+from motion_controller_main import plan_pages, run_pipeline
 
 app = Flask(__name__)
 MAX_FILE_BYTES = 16 * 1024 * 1024
 app.config["MAX_CONTENT_LENGTH"] = MAX_FILE_BYTES + 1024 * 1024
-app.config["UPLOAD_FOLDER"] = PROJECT_ROOT / "Web" / "uploads"
+app.config["UPLOAD_FOLDER"] = PROJECT_ROOT / "web-interface" / "uploads"
 app.config["UPLOAD_FOLDER"].mkdir(parents=True, exist_ok=True)
 
 ALLOWED_EXTENSIONS = {".pdf", ".docx", ".txt", ".png", ".jpg", ".jpeg"}
@@ -140,7 +144,7 @@ def summarize_text(text: str) -> str:
 
 
 def build_script2_plan(text: str) -> dict:
-    """Delegate layout, Hershey path planning, and PIC protocol generation to Script2."""
+    """Delegate layout, Hershey path planning, and PIC protocol generation to Motion Controller."""
     cfg = PlotterConfig()
     return plan_pages(
         raw_text=text or "",
@@ -155,7 +159,7 @@ def run_ocr_isolated(source_path: Path, languages: list[str]) -> dict:
     output_path = source_path.with_suffix(".ocr.json")
     command = [
         sys.executable,
-        str(PROJECT_ROOT / "Script1" / "script1.py"),
+        str(DOCUMENT_EXTRACTOR_DIR / "document_extractor.py"),
         str(source_path),
         "--output",
         str(output_path),
@@ -450,7 +454,7 @@ def process_upload_job(
             job_id,
             stage="gcode",
             progress=88,
-            message="Generating Script 2 Hershey toolpath...",
+            message="Generating Motion Controller Hershey toolpath...",
             current_step="gcode",
             completed_steps=completed_steps,
             result=context,

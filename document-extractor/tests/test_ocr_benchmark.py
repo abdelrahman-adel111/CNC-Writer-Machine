@@ -12,12 +12,12 @@ SCRIPT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from evaluate_ocr import error_rate, normalize
-from script1 import DocumentProcessor
+from document_extractor import DocumentProcessor
 
 
 class OCRBenchmarkTests(unittest.TestCase):
     def test_paddle_cpu_uses_two_threads_without_onednn(self):
-        with patch("script1.PaddleOCR", return_value=object()) as paddle:
+        with patch("document_extractor.PaddleOCR", return_value=object()) as paddle:
             processor = DocumentProcessor(ocr_backend="paddleocr", languages=["en"])
             self.assertFalse(paddle.called)
             processor._initialize_paddle()
@@ -32,7 +32,7 @@ class OCRBenchmarkTests(unittest.TestCase):
         self.assertNotIn("lang", options)
 
     def test_paddle_uses_arabic_mobile_recognizer_for_arabic(self):
-        with patch("script1.PaddleOCR", return_value=object()) as paddle:
+        with patch("document_extractor.PaddleOCR", return_value=object()) as paddle:
             processor = DocumentProcessor(ocr_backend="paddleocr", languages=["ar"])
             processor._initialize_paddle()
 
@@ -44,7 +44,7 @@ class OCRBenchmarkTests(unittest.TestCase):
 
     def test_auto_backend_falls_back_to_easyocr_when_paddle_fails(self):
         processor = DocumentProcessor(ocr_backend="auto", languages=["ar"])
-        with patch("script1.PaddleOCR", side_effect=RuntimeError("Paddle unavailable")), patch.object(
+        with patch("document_extractor.PaddleOCR", side_effect=RuntimeError("Paddle unavailable")), patch.object(
             processor,
             "_initialize_easyocr",
             side_effect=lambda: setattr(processor, "easyocr_reader", object()),

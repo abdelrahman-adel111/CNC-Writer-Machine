@@ -6,7 +6,7 @@ import unicodedata
 from pathlib import Path
 from typing import Dict, List, Tuple
 
-from script1 import DocumentProcessor
+from document_extractor import DocumentProcessor
 
 
 def normalize(text: str) -> str:

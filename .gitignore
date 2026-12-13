@@ -7,14 +7,14 @@ imageProcessing2.ipynb
 ScriptSerial.py
 test.ipynb
 
-# Script1 benchmark datasets & sample images
-Script1/benchmark_*
-!Script1/benchmark_ocr_engines.py
-!Script1/evaluate_ocr.py
-Script1/benchmark_document_images/
-Script1/benchmark_external_images/
-Script1/benchmark_images/
-Script1/benchmark_real_images/
+# document-extractor benchmark datasets & sample images
+document-extractor/benchmark_*
+!document-extractor/benchmark_ocr_engines.py
+!document-extractor/evaluate_ocr.py
+document-extractor/benchmark_document_images/
+document-extractor/benchmark_external_images/
+document-extractor/benchmark_images/
+document-extractor/benchmark_real_images/
 
 # Python cache & build files
 __pycache__/
@@ -39,8 +39,8 @@ instance/
 *.sqlite3
 
 # Temporary uploads, logs, and outputs
-Web/uploads/*
-!Web/uploads/.gitkeep
+web-interface/uploads/*
+!web-interface/uploads/.gitkeep
 uploads/*
 !uploads/.gitkeep
 *.log
@@ -57,3 +57,23 @@ desktop.ini
 .vscode/*
 !.vscode/settings.json
 .idea/
+
+# MikroC build artifacts
+firmware-mikroc/*.asm
+firmware-mikroc/*.bmk
+firmware-mikroc/*.brk
+firmware-mikroc/*.cp
+firmware-mikroc/*.dbg
+firmware-mikroc/*.dct
+firmware-mikroc/*.dlt
+firmware-mikroc/*.ini
+firmware-mikroc/*.log
+firmware-mikroc/*.lst
+firmware-mikroc/*.mcl
+firmware-mikroc/*.txt
+firmware-mikroc/*.user.dic
+
+# Proteus temporary files
+proteus-simulation/*.pdsbak
+proteus-simulation/*.WORKSPACE
+proteus-simulation/Last Loaded*

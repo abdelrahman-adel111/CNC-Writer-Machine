@@ -11,9 +11,12 @@ import pymupdf
 from PIL import Image
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PROJECT_ROOT))
+WEB_INTERFACE_DIR = PROJECT_ROOT / "web-interface"
+for path in (PROJECT_ROOT, WEB_INTERFACE_DIR):
+    if str(path) not in sys.path:
+        sys.path.insert(0, str(path))
 
-from Web.app import (
+from app import (
     APP_BUILD_ID,
     OCR_SECONDS_PER_SCANNED_PAGE,
     OCR_WORKER_TIMEOUT_SECONDS,
@@ -111,8 +114,8 @@ class ProcessingFlowTests(unittest.TestCase):
             self.assertTrue(continue_model.wait(5))
             return {"status": "ok", "result": "Grounded summary"}
 
-        with patch("Web.app.run_ocr_isolated", side_effect=fake_ocr), patch(
-            "Web.app.call_llm_provider", side_effect=fake_model
+        with patch("app.run_ocr_isolated", side_effect=fake_ocr), patch(
+            "app.call_llm_provider", side_effect=fake_model
         ):
             response = self.client.post(
                 "/process",
@@ -175,8 +178,8 @@ class ProcessingFlowTests(unittest.TestCase):
             }],
             "warning": None,
         }
-        with patch("Web.app.run_ocr_isolated", return_value=result), patch(
-            "Web.app.call_llm_provider"
+        with patch("app.run_ocr_isolated", return_value=result), patch(
+            "app.call_llm_provider"
         ) as model:
             response = self.client.post(
                 "/process",
@@ -207,8 +210,8 @@ class ProcessingFlowTests(unittest.TestCase):
             }],
             "warning": None,
         }
-        with patch("Web.app.run_ocr_isolated", return_value=result), patch(
-            "Web.app.call_llm_provider",
+        with patch("app.run_ocr_isolated", return_value=result), patch(
+            "app.call_llm_provider",
             side_effect=RuntimeError("LLM timed out"),
         ):
             response = self.client.post(
@@ -247,8 +250,8 @@ class ProcessingFlowTests(unittest.TestCase):
             }],
             "warning": None,
         }
-        with patch("Web.app.run_ocr_isolated", return_value=ocr_result), patch(
-            "Web.app.call_llm_provider",
+        with patch("app.run_ocr_isolated", return_value=ocr_result), patch(
+            "app.call_llm_provider",
             return_value={
                 "status": "ok",
                 "result": "Lecture summary",
@@ -292,8 +295,8 @@ class ProcessingFlowTests(unittest.TestCase):
             "warning": None,
         }
 
-        with patch("Web.app.run_ocr_isolated", return_value=result) as ocr, patch(
-            "Web.app.call_llm_provider",
+        with patch("app.run_ocr_isolated", return_value=result) as ocr, patch(
+            "app.call_llm_provider",
             return_value={"status": "ok", "result": "PDF summary"},
         ):
             response = self.client.post(
@@ -332,7 +335,7 @@ class ProcessingFlowTests(unittest.TestCase):
         document.close()
 
         with patch(
-            "Web.app.call_llm_provider",
+            "app.call_llm_provider",
             return_value={"status": "ok", "result": "Direct PDF summary"},
         ):
             response = self.client.post(
@@ -397,8 +400,8 @@ class ProcessingFlowTests(unittest.TestCase):
             }],
             "warning": None,
         }
-        with patch("Web.app.run_ocr_isolated", return_value=result) as ocr, patch(
-            "Web.app.call_llm_provider",
+        with patch("app.run_ocr_isolated", return_value=result) as ocr, patch(
+            "app.call_llm_provider",
             return_value={"status": "ok", "result": "English summary"},
         ):
             response = self.client.post(

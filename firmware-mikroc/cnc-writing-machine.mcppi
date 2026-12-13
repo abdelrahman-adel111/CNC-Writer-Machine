@@ -6,7 +6,7 @@ Value=-1
 [BUILD_TYPE]
 Value=0
 [ACTIVE_TAB]
-Value=MyProject-c-2.c
+Value=cnc-writing-machine.c
 [USE_EEPROM]
 Value=0
 [USE_HEAP]
@@ -17,7 +17,7 @@ Value=2000
 Value=
 [FILES]
 Count=1
-File0=MyProject-c-2.c
+File0=cnc-writing-machine.c
 [BINARIES]
 Count=0
 [IMAGES]
@@ -25,7 +25,7 @@ Count=0
 ActiveImageIndex=-1
 [OPENED_FILES]
 Count=1
-File0=MyProject-c-2.c
+File0=cnc-writing-machine.c
 [EEPROM]
 Count=0
 [ACTIVE_COMMENTS_FILES]
@@ -34,9 +34,9 @@ Count=0
 Count=0
 [SEARCH_PATH]
 Count=3
-Path0=C:\Users\Public\Documents\Mikroelektronika\mikroC PRO for PIC\defs\
-Path1=C:\Users\Public\Documents\Mikroelektronika\mikroC PRO for PIC\Uses\P16\
-Path2=D:\third year 1st\embeded\PROJECT\c\
+Path0=D:\Apps\mikroC PRO for PIC\defs\
+Path1=D:\Apps\mikroC PRO for PIC\Uses\P16\
+Path2=C:\Users\User\Desktop\micro-c\
 [HEADER_PATH]
 Count=0
 [HEADERS]

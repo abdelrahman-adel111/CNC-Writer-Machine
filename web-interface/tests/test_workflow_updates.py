@@ -9,9 +9,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PROJECT_ROOT))
+WEB_INTERFACE_DIR = PROJECT_ROOT / "web-interface"
+for path in (PROJECT_ROOT, WEB_INTERFACE_DIR):
+    if str(path) not in sys.path:
+        sys.path.insert(0, str(path))
 
-from Web.app import (
+from app import (
     MAX_FILE_BYTES,
     PROCESSING_JOBS,
     PROCESSING_JOBS_LOCK,
@@ -35,6 +38,7 @@ class WorkflowUpdateTests(unittest.TestCase):
             workers = [
                 job.get("worker")
                 for job in PROCESSING_JOBS.values()
+                for job in (job,)
                 if job.get("worker") is not None
             ]
         for worker in workers:
@@ -79,8 +83,8 @@ class WorkflowUpdateTests(unittest.TestCase):
         )
 
     def test_direct_text_as_is_skips_ocr_and_approval_gates_downloads(self):
-        with patch("Web.app.run_ocr_isolated") as ocr, patch(
-            "Web.app.call_llm_provider"
+        with patch("app.run_ocr_isolated") as ocr, patch(
+            "app.call_llm_provider"
         ) as model:
             response = self.client.post(
                 "/process",
@@ -109,7 +113,7 @@ class WorkflowUpdateTests(unittest.TestCase):
 
     def test_txt_file_uses_extraction_step_and_offline_summary_fallback(self):
         with patch(
-            "Web.app.call_llm_provider",
+            "app.call_llm_provider",
             return_value={"status": "error", "result": "Connection refused"},
         ) as model:
             response = self.client.post(
@@ -192,7 +196,7 @@ class WorkflowUpdateTests(unittest.TestCase):
                 raise ValueError("Temporary text extraction failure.")
             return "Recovered text"
 
-        with patch("Web.app.extract_text_document", side_effect=fail_once):
+        with patch("app.extract_text_document", side_effect=fail_once):
             response = self.client.post(
                 "/process",
                 data={
@@ -219,8 +223,8 @@ class WorkflowUpdateTests(unittest.TestCase):
                 "api_key": "test-key",
             }
         ]
-        with patch("Web.app.call_llm_provider", return_value={"status": "ok", "result": "Summary"}) as llm:
-            from Web.app import call_llm_provider as app_llm
+        with patch("app.call_llm_provider", return_value={"status": "ok", "result": "Summary"}) as llm:
+            from app import call_llm_provider as app_llm
             result = app_llm("Source text", ocr_confidence=1.0, providers=fake_provider)
             llm.assert_called_once()
         self.assertEqual(result["status"], "ok")
